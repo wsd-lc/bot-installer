@@ -31,6 +31,17 @@ try {
     }
   }
 
+  # AWS SSO sign-in fails with "It's not you, it's us" when this clock is a few minutes off
+  Write-Output "syncing the clock with time.windows.com..."
+  Set-Service w32time -StartupType Automatic
+  Start-Service w32time
+  w32tm /config /manualpeerlist:"time.windows.com,0x9 pool.ntp.org,0x9" /syncfromflags:manual /update; Assert-Success
+  Start-Sleep -Seconds 2
+  w32tm /resync /force
+  if ($LASTEXITCODE -ne 0) {
+    throw "could not sync the clock (w32tm /resync failed) - the AWS sign-in will fail until it is right; check the network and run the installer again"
+  }
+
   $botCaArn = 'arn:aws:acm-pca:eu-west-2:975050149745:certificate-authority/6d8cf8b7-b8c7-4fba-b02a-bbd8551a624b'
   $botTrustAnchorArn = 'arn:aws:rolesanywhere:eu-west-2:975050149745:trust-anchor/cb170dd7-770f-44a4-b801-dc374add559c'
   $botProfileArn = 'arn:aws:rolesanywhere:eu-west-2:975050149745:profile/00e3b90b-3412-4b06-9cb7-1a7aadb43d0c'
@@ -262,8 +273,33 @@ try {
   refreshenv
 
   Write-Output "installing nodejs"
-  nvm install 24.11.1
-  nvm use 24.11.1
+  $nodeVersion = '24.11.1'
+  nvm install $nodeVersion
+  nvm use $nodeVersion
+
+  # The web UI must be reachable from other machines. Without a rule, Windows pops up an "allow access?"
+  # prompt the first time node listens; dismissing it creates a Block rule for that node.exe, and a Block
+  # rule overrides any Allow rule. Rules match the real path, not the C:\Program Files\nodejs nvm symlink.
+  $nodeExe = "C:\ProgramData\nvm\v$nodeVersion\node.exe"
+  Write-Output "allowing inbound connections to $nodeExe in the firewall..."
+  try {
+    Get-NetFirewallApplicationFilter -Program $nodeExe -ErrorAction SilentlyContinue |
+      Get-NetFirewallRule |
+      Where-Object { $_.Action -eq 'Block' } |
+      Remove-NetFirewallRule
+
+    Remove-NetFirewallRule -Name "Bot-Node-v$nodeVersion-In" -ErrorAction SilentlyContinue
+
+    New-NetFirewallRule -Name "Bot-Node-v$nodeVersion-In" `
+      -DisplayName "Bot Node.js v$nodeVersion" `
+      -Enabled True `
+      -Direction Inbound `
+      -Program $nodeExe `
+      -Action Allow `
+      -Profile Any
+  } catch {
+    Write-Warning "could not allow $nodeExe through the firewall ($_) - the web UI may only work on this machine; allow it by hand in Windows Defender Firewall > Allow an app"
+  }
 
   Write-Output "Selecting high performance plan"
   powercfg /setactive SCHEME_MIN
@@ -301,7 +337,7 @@ try {
   New-ItemProperty -Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows Defender\Real-Time Protection" -Name "DisableRealtimeMonitoring" -Value 1 -PropertyType DWORD -Force
 
   # Windows 11 Smart App Control blocks unsigned programs such as chocolatey's ffmpeg/adb/scrcpy
-  # launchers ("An Application Control policy has blocked this file"), so the bot can't record.
+  # launchers ("An Application Control policy has blocked this file"), so recording fails.
   # It switches itself on some time after a fresh install. 0 = off, 1 = on, 2 = evaluating.
   # https://support.microsoft.com/en-us/topic/what-is-smart-app-control-285ea03d-fa88-4d56-882e-6698afdb7003
   $smartAppControlKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy'
@@ -365,7 +401,7 @@ try {
   Write-Output "Setting ownership of $repoDir to $env:USERNAME..."
   icacls "$repoDir" /setowner "$env:USERNAME" /T /C
 
-  Write-Output "done - start the bot with the LAUNCH shortcut on the desktop"
+  Write-Output "done - start it with the LAUNCH shortcut on the desktop"
 
   $donePage = "$env:TEMP\installation-completed.html"
   Set-Content -Path $donePage -Value @'
