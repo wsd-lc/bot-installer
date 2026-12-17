@@ -36,9 +36,20 @@ try {
   Set-Service w32time -StartupType Automatic
   Start-Service w32time
   w32tm /config /manualpeerlist:"time.windows.com,0x9 pool.ntp.org,0x9" /syncfromflags:manual /update; Assert-Success
-  Start-Sleep -Seconds 2
-  w32tm /resync /force
-  if ($LASTEXITCODE -ne 0) {
+  # on a fresh machine the time service can stop itself right after its first start, and /resync
+  # then fails with "The service has not been started" (seen on mobile-23): start it and try again
+  $clockSynced = $false
+  foreach ($attempt in 1..3) {
+    Start-Sleep -Seconds 2
+    Start-Service w32time
+    w32tm /resync /force
+    if ($LASTEXITCODE -eq 0) {
+      $clockSynced = $true
+      break
+    }
+    Write-Output "clock sync attempt $attempt failed"
+  }
+  if (-not $clockSynced) {
     throw "could not sync the clock (w32tm /resync failed) - the AWS sign-in will fail until it is right; check the network and run the installer again"
   }
 
