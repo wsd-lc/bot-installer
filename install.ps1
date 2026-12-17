@@ -438,9 +438,16 @@ try {
   # as the user, and walking them is slow, so skip them
   Write-Output "Setting ownership of $repoDir to $env:USERNAME..."
   icacls "$repoDir" /setowner "$env:USERNAME" /C
+  # icacls /T searches for the path's last part as a name in every subfolder, so "<repo>\.eslintrc /T"
+  # also walks node_modules for .eslintrc files. Point /T at "<folder>\*" so it stays inside that folder
   Get-ChildItem $repoDir -Force |
     Where-Object { $_.Name -notin @('node_modules', 'userDirs') } |
-    ForEach-Object { icacls $_.FullName /setowner "$env:USERNAME" /T /C }
+    ForEach-Object {
+      icacls $_.FullName /setowner "$env:USERNAME" /C
+      if ($_.PSIsContainer) {
+        icacls "$($_.FullName)\*" /setowner "$env:USERNAME" /T /C
+      }
+    }
 
   Write-Output "done - start it with the LAUNCH shortcut on the desktop"
 
