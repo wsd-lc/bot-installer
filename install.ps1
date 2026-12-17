@@ -221,7 +221,6 @@ try {
   if (-not $?) { Write-Warning "Could not remove python3.exe alias (may not exist)" }
 
   Write-Output "installing packages..."
-  choco install -y scrcpy --version 2.4
 
   $nvm2Uninstaller = "$env:LOCALAPPDATA\Author Software\nvm\unins000.exe"
   if (Test-Path $nvm2Uninstaller) {
@@ -249,7 +248,7 @@ try {
   }
   Expand-Archive -Force $nvmZip "$env:TEMP\nvm-setup-1.1.11"
   Start-Process "$env:TEMP\nvm-setup-1.1.11\nvm-setup.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', '/DIR=C:\ProgramData\nvm' -Wait
-  choco install -y scrcpy adb notepadplusplus
+  choco install -y notepadplusplus
   choco install -y ffmpeg --version=7.1.1
   choco install -y googlechrome --ignore-checksums
   choco install -y setdefaultbrowser
@@ -395,8 +394,44 @@ try {
   Write-Output "creating bin directory"
   New-Item -ItemType Directory -Force -Path "$repoDir\bin"
 
-  Write-Output "downloading scrcpy-server-v2.4"
-  Invoke-WebRequest -Uri "https://github.com/Genymobile/scrcpy/releases/download/v2.4/scrcpy-server-v2.4" -OutFile "$repoDir\bin\scrcpy-server-v2.4"
+  # scrcpy, and the adb that ships with it, come from the pinned scrcpy release rather than
+  # chocolatey (which lags behind). The bot refuses to start on any other version: keep this
+  # in step with PINNED_SCRCPY_VERSION / PINNED_ADB_VERSION in src/common/toolversions.ts
+  $scrcpyVersion = '5.1'
+  $scrcpyDir = 'C:\ProgramData\scrcpy'
+
+  Write-Output "stopping adb so its files can be replaced..."
+  Get-Process adb -ErrorAction SilentlyContinue | Stop-Process -Force
+
+  foreach ($package in @('scrcpy', 'adb')) {
+    if (Test-Path "$env:ChocolateyInstall\lib\$package") {
+      Write-Output "removing chocolatey's $package..."
+      choco uninstall -y $package; Assert-Success
+    }
+  }
+
+  Write-Output "installing scrcpy $scrcpyVersion (includes adb) into $scrcpyDir..."
+  $scrcpyZip = "$env:TEMP\scrcpy-win64-v$scrcpyVersion.zip"
+  Invoke-WebRequest -Uri "https://github.com/Genymobile/scrcpy/releases/download/v$scrcpyVersion/scrcpy-win64-v$scrcpyVersion.zip" -OutFile $scrcpyZip
+  if ((Get-FileHash $scrcpyZip -Algorithm SHA256).Hash -ne 'C605B06A5875F54DCCEECC499DCEE0ECA0E3102ECFACF738660C12DBCBDC78D4') {
+    throw "scrcpy-win64-v$scrcpyVersion.zip download doesn't match its known checksum"
+  }
+  $scrcpyExtractDir = "$env:TEMP\scrcpy-win64-v$scrcpyVersion"
+  if (Test-Path $scrcpyExtractDir) { Remove-Item -Recurse -Force $scrcpyExtractDir }
+  Expand-Archive $scrcpyZip $scrcpyExtractDir
+  # fails if scrcpy is still running; left in place, the move below would nest inside the old folder
+  if (Test-Path $scrcpyDir) { Remove-Item -Recurse -Force $scrcpyDir }
+  Move-Item "$scrcpyExtractDir\scrcpy-win64-v$scrcpyVersion" $scrcpyDir
+
+  $machinePath = [Environment]::GetEnvironmentVariable('Path', 'Machine')
+  if (($machinePath -split ';') -notcontains $scrcpyDir) {
+    Write-Output "adding $scrcpyDir to the PATH"
+    [Environment]::SetEnvironmentVariable('Path', "$machinePath;$scrcpyDir", 'Machine')
+  }
+
+  # the phone-side half of scrcpy, which the bot's live streamer pushes to the phone
+  Write-Output "copying scrcpy-server-v$scrcpyVersion into $repoDir\bin"
+  Copy-Item "$scrcpyDir\scrcpy-server" "$repoDir\bin\scrcpy-server-v$scrcpyVersion"
 
   Write-Output "Setting ownership of $repoDir to $env:USERNAME..."
   icacls "$repoDir" /setowner "$env:USERNAME" /T /C
