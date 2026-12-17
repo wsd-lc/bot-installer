@@ -433,8 +433,14 @@ try {
   Write-Output "copying scrcpy-server-v$scrcpyVersion into $repoDir\bin"
   Copy-Item "$scrcpyDir\scrcpy-server" "$repoDir\bin\scrcpy-server-v$scrcpyVersion"
 
+  # files this elevated script created belong to Administrators, and git refuses to work in a repo
+  # the user doesn't own. node_modules and userDirs are created later by the launcher and the bot,
+  # as the user, and walking them is slow, so skip them
   Write-Output "Setting ownership of $repoDir to $env:USERNAME..."
-  icacls "$repoDir" /setowner "$env:USERNAME" /T /C
+  icacls "$repoDir" /setowner "$env:USERNAME" /C
+  Get-ChildItem $repoDir -Force |
+    Where-Object { $_.Name -notin @('node_modules', 'userDirs') } |
+    ForEach-Object { icacls $_.FullName /setowner "$env:USERNAME" /T /C }
 
   Write-Output "done - start it with the LAUNCH shortcut on the desktop"
 
