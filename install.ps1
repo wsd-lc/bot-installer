@@ -417,9 +417,13 @@ try {
   foreach ($package in @('scrcpy', 'adb')) {
     if (Test-Path "$env:ChocolateyInstall\lib\$package") {
       Write-Output "removing chocolatey's $package..."
-      choco uninstall -y $package; Assert-Success
+      # --skip-powershell: scrcpy's own uninstall script only deletes its shortcuts, and it fails
+      # when one was already deleted (degen-84-laptop). The shortcuts are removed below instead
+      choco uninstall -y $package --skip-powershell; Assert-Success
     }
   }
+  Remove-Item "$env:UserProfile\Desktop\ScrCpy.lnk" -ErrorAction SilentlyContinue
+  Remove-Item "$env:AppData\Microsoft\Windows\Start Menu\Programs\ScrCpy" -Recurse -ErrorAction SilentlyContinue
 
   Write-Output "installing scrcpy $scrcpyVersion (includes adb) into $scrcpyDir..."
   $scrcpyZip = "$env:TEMP\scrcpy-win64-v$scrcpyVersion.zip"
