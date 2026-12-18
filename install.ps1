@@ -419,7 +419,12 @@ try {
       Write-Output "removing chocolatey's $package..."
       # --skip-powershell: scrcpy's own uninstall script only deletes its shortcuts, and it fails
       # when one was already deleted (degen-84-laptop). The shortcuts are removed below instead
-      choco uninstall -y $package --skip-powershell; Assert-Success
+      # chocolatey uninstalls fail for silly reasons, so a failure here only warns
+      try {
+        choco uninstall -y $package --skip-powershell; Assert-Success
+      } catch {
+        Write-Warning "could not uninstall chocolatey's $package ($_) - carrying on"
+      }
     }
   }
   Remove-Item "$env:UserProfile\Desktop\ScrCpy.lnk" -ErrorAction SilentlyContinue
