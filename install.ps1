@@ -139,7 +139,10 @@ try {
 
   [IO.File]::WriteAllText($keyPath, ($keyLines -join "`n") + "`n")
 
-  $adminSshKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAIm7/77CZ8q2Z2sJWfVsq4eHw8hl4NIrKoQuO/yZu1i JOLLOF-MINTY-TANK'
+  $adminSshKeys = @(
+    'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAIm7/77CZ8q2Z2sJWfVsq4eHw8hl4NIrKoQuO/yZu1i JOLLOF-MINTY-TANK'
+    'sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIO5J7qOTvxZDSkrzZAKgLMjXm7sOhnn34yIGkpuPHtKRAAAAC3NzaDpsY2FkbWlu john-yubikey'
+  )
 
   Write-Output "Enabling remote desktop..."
   Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
@@ -194,7 +197,7 @@ try {
 
   Write-Output "Setting up administrators_authorized_keys..."
   $filePath = "C:\ProgramData\ssh\administrators_authorized_keys"
-  Set-Content -Path $filePath -Value $adminSshKey
+  Set-Content -Path $filePath -Value $adminSshKeys
 
   Write-Output "Configuring file permissions..."
   $acl = Get-Acl $filePath
